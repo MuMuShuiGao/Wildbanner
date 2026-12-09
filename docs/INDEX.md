@@ -3,9 +3,9 @@
 > 状态：生效中
 > 摘要：docs/ 全部文档的总目录，进项目先看这里
 
-**项目一句话**：<用一句话说清这个项目在做什么、给谁用>
+**项目一句话**：可在浏览器运行的竖屏策略游戏。
 
-**代码在哪**：<主入口路径，例如 `src/` 或 `app/`>
+**代码在哪**：`index.html`
 
 ---
 
@@ -15,12 +15,15 @@
 | --- | --- | --- |
 | [AGENTS.md](../AGENTS.md) | 生效中 | 新会话开工前必读——先读 `docs/`，再动代码 |
 | [NOW.md](NOW.md) | 生效中 | 当前进度快照与断点，新会话从这里接上 |
-| [projectneed.md](projectneed.md) | 草案 | 需求 / PRD，只写需求层 |
+| [projectneed.md](projectneed.md) | 生效中 | 复现原创竖屏策略游戏主界面，并提供可玩的单人地图循环 |
 | [WORKFLOW.md](WORKFLOW.md) | 生效中 | 从领需求到提交的流程、提交信息规范，以及每一步该动哪个文档 |
 | [writing-rules.md](writing-rules.md) | 生效中 | 文档书写规范：分层、状态行、什么能改什么不能改 |
 | [decisions/README.md](decisions/README.md) | 生效中 | ADR 目录的收录边界与命名规则 |
 | [design/README.md](design/README.md) | 生效中 | 定论设计的收录边界 |
 | [refactor/README.md](refactor/README.md) | 生效中 | 重构专项的收录边界与开工前置条件 |
+| [0001-reference-scene.md](decisions/0001-reference-scene.md) | 生效中 | 保留原图像素，通过独立交互层接入地图、面板和本地进度 |
+| [界面与玩法](design/界面与玩法.md) | 生效中 | 说明固定界面、地图坐标与单人进度的协作方式 |
+| [0002-static-hosting.md](decisions/0002-static-hosting.md) | 生效中 | 使用独立静态站点发布经过验证的游戏版本 |
 | `templates/` | — | 6 份模板：adr / prd / design / refactor / milestone / incident。目录本身无状态，模板自带的 `草案` 是占位提醒 |
 
 `decisions/`、`design/`、`refactor/` 下每新增一份文档，就在这里补一行——格式是「链接 + 状态 + 说明」，状态照抄该文档头部的 `> 状态：`，说明照抄 `> 摘要：`。改名或删文档同样要回来改这张表。
