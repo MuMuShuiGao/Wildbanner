@@ -17,6 +17,9 @@ if [[ ! -d "$release" ]]; then
     while IFS= read -r file; do
         sudo test -s "$staging/$file"
     done <<< "$files"
+    if git -C "$repo" cat-file -e "$revision:deploy/pack.py" 2>/dev/null; then
+        git -C "$repo" show "$revision:deploy/pack.py" | sudo -n python3 - "$staging"
+    fi
     sudo mv -T -- "$staging" "$release"
     trap - EXIT
 fi
