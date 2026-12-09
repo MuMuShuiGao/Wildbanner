@@ -132,18 +132,25 @@ function moveCamera(x, y) {
 
 mapControl.addEventListener("pointerdown", (event) => {
   if (!event.isPrimary || event.button !== 0) return;
+  event.preventDefault();
   drag = { id: event.pointerId, originX: event.clientX, originY: event.clientY, ...camera };
   mapControl.setPointerCapture(event.pointerId);
   mapControl.dataset.dragging = "";
 });
-mapControl.addEventListener("pointermove", (event) => {
+window.addEventListener("pointermove", (event) => {
   if (!drag || drag.id !== event.pointerId) return;
   moveCamera(drag.x + (event.clientX - drag.originX) / scale, drag.y + (event.clientY - drag.originY) / scale);
 });
-mapControl.addEventListener("lostpointercapture", () => {
+
+function endDrag(event) {
+  if (!drag || (event.type !== "blur" && event.pointerId !== drag.id)) return;
   drag = null;
   delete mapControl.dataset.dragging;
-});
+}
+
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
+window.addEventListener("blur", endDrag);
 mapControl.addEventListener("keydown", (event) => {
   const step = 24;
   const movement = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
