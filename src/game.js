@@ -85,7 +85,12 @@ function addHudControl(id, name, style, rect, icon, color) {
   const handler = id === "field" ? () => moveCamera(0, 0) : open;
   const button = hotspot(hudButtons, id, name, rect, handler);
   button.classList.add(...style.split(" "));
-  if (icon) button.append(makeIcon(icon, button.matches(".resource, .energy") ? 19 : 25, color));
+  if (icon) {
+    const art = id === "quest" ? "events" : id;
+    const size = button.matches(".resource, .energy") ? 19
+      : button.matches(".profile, .nav") ? 47 : button.matches(".rail") ? 44 : 25;
+    button.append(makeIcon(icon, size, color, art));
+  }
   const content = document.createElement("span");
   content.className = "hud-content";
   content.append(caption(name, "hud-label"));
@@ -200,6 +205,8 @@ function renderHud() {
   setHudValue("quest", state.claimed.quest ? "首次讨伐 · 奖励已领取" : "成功击杀 1 级怪物（" + Number(state.clearedCamp) + "/1）");
   hudControls.get("quest").button.classList.toggle("reward-ready", state.clearedCamp && !state.claimed.quest);
   hudControls.get("mail").button.classList.toggle("unread", !state.mailRead);
+  hudControls.get("gifts").button.classList.toggle("has-reward", !state.claimed.gift);
+  hudControls.get("help").button.classList.toggle("has-reward", state.alliance && !state.claimed.help);
 }
 
 function secondsLeft(key) {
@@ -217,6 +224,8 @@ function formatTime(seconds) {
 
 function renderTimers() {
   for (const key of Object.keys(clocks)) setHudValue(key, formatTime(secondsLeft(key)));
+  hudControls.get("timed").button.classList.toggle("has-reward", !state.claimed.timed && secondsLeft("timed") > 0);
+  hudControls.get("season").button.classList.toggle("has-reward", state.wins >= 3 && !state.claimed.season && secondsLeft("season") > 0);
   for (const timer of panelContent.querySelectorAll("[data-clock]")) {
     timer.textContent = formatTime(secondsLeft(timer.dataset.clock));
   }

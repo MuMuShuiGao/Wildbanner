@@ -28,7 +28,17 @@ const shapes = {
   observatory: "M3 19h18 M7 19l2-9h6l2 9 M5 8l15-4-1-2L4 6z M11 12v3h2v-3"
 };
 
-function makeIcon(name, size, color) {
+const atlasCells = new Map([
+  ["timed", 0], ["events", 1], ["gifts", 2], ["market", 3],
+  ["season", 4], ["hunt", 5], ["battle", 6], ["guide", 7],
+  ["help", 8], ["scout", 9], ["field", 10], ["heroes", 11],
+  ["bag", 12], ["mail", 13], ["alliance", 14], ["profile", 15],
+]);
+const iconAtlas = new Image();
+iconAtlas.src = "assets/hud-icons.avif";
+const atlasReady = iconAtlas.decode().then(() => true, () => false);
+
+function makeIcon(name, size, color, art) {
   const canvas = document.createElement("canvas");
   const density = 3;
   canvas.width = size * density;
@@ -44,5 +54,19 @@ function makeIcon(name, size, color) {
   ink.lineJoin = "round";
   ink.lineCap = "round";
   ink.stroke(new Path2D(shapes[name]));
+
+  const cell = atlasCells.get(art);
+  if (cell !== undefined) {
+    canvas.classList.add("art-icon");
+    atlasReady.then((decoded) => {
+      if (!decoded) return;
+      const cellSize = iconAtlas.naturalWidth / 4;
+      const x = (cell % 4) * cellSize;
+      const y = Math.floor(cell / 4) * cellSize;
+      ink.clearRect(0, 0, 24, 24);
+      ink.drawImage(iconAtlas, x, y, cellSize, cellSize, 0, 0, 24, 24);
+      canvas.dataset.art = art;
+    });
+  }
   return canvas;
 }
