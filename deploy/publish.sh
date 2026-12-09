@@ -12,9 +12,11 @@ if [[ ! -d "$release" ]]; then
     trap 'sudo rm -rf -- "$staging"' EXIT
     git -C "$repo" archive --format=tar "$revision" index.html assets src | sudo tar -xf - -C "$staging"
     sudo chmod 0755 "$staging"
-    for file in index.html assets/field.jpg src/data.js src/game.css src/game.js; do
+    files=$(git -C "$repo" ls-tree -r --name-only "$revision" -- index.html assets src)
+    sudo test -s "$staging/index.html"
+    while IFS= read -r file; do
         sudo test -s "$staging/$file"
-    done
+    done <<< "$files"
     sudo mv -T -- "$staging" "$release"
     trap - EXIT
 fi

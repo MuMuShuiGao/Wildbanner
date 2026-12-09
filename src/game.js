@@ -1,25 +1,18 @@
 "use strict";
 
 const SAVE_KEY = "wildbanner.v1";
-const { width, height, minMapY, maxMapY } = WORLD;
-const mapHeight = maxMapY - minMapY;
+const { width, height, panX, panY } = WORLD;
 const camera = { x: 0, y: 0 };
 const frame = document.querySelector("#frame");
 const game = document.querySelector("#game");
-const reference = document.querySelector("#reference");
-const terrain = document.querySelector("#terrain");
+const world = document.querySelector("#world");
 const mapControl = document.querySelector("#map-control");
 const mapButtons = document.querySelector("#map-hotspots");
 const hudButtons = document.querySelector("#hud-hotspots");
-const hudValues = document.querySelector("#hud-values");
-const timerValues = document.querySelector("#timer-values");
 const panel = document.querySelector("#panel");
 const panelContent = document.querySelector("#panel-content");
 const toast = document.querySelector("#toast");
-const context = terrain.getContext("2d");
-const terrainSource = document.createElement("canvas");
-terrainSource.width = width;
-terrainSource.height = height;
+const hudControls = new Map();
 
 let state = load();
 let scale = 1;
@@ -28,7 +21,6 @@ let lastBattle;
 let lastTrigger;
 let drag;
 let toastTimer;
-let ready = false;
 
 function load() {
   try {
@@ -81,58 +73,47 @@ function hotspot(parent, key, name, rect, handler) {
   return node;
 }
 
-const siteButtons = new Map();
+function caption(text, className) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  span.setAttribute("aria-hidden", "true");
+  return span;
+}
+
+function addHudControl(id, name, style, rect, icon, color) {
+  const handler = id === "field" ? () => moveCamera(0, 0) : open;
+  const button = hotspot(hudButtons, id, name, rect, handler);
+  button.classList.add(...style.split(" "));
+  if (icon) button.append(makeIcon(icon, button.matches(".resource, .energy") ? 19 : 25, color));
+  const content = document.createElement("span");
+  content.className = "hud-content";
+  content.append(caption(name, "hud-label"));
+  const value = caption("", "hud-number");
+  value.hidden = true;
+  content.append(value);
+  button.append(content);
+  hudControls.set(id, { button, value });
+}
+
 for (const [id, site] of Object.entries(sites)) {
-  if (site.rect) siteButtons.set(id, hotspot(mapButtons, id, site.name, site.rect, open));
-}
-for (const [id, name, ...rect] of hud) {
-  hotspot(hudButtons, id, name, rect, id === "field" ? () => moveCamera(0, 0) : open);
-}
-for (const [id, { name, button }] of Object.entries(resources)) {
-  hotspot(hudButtons, id, name, button, open);
-}
-
-const fixedArt = document.querySelector("#hud-art");
-for (const [x, y, w, h, mask] of hudArt) {
-  const patch = setRect(document.createElement("div"), [x, y, w, h]);
-  patch.className = "hud-patch";
-  patch.style.backgroundPosition = `${-x}px ${-y}px`;
-  if (mask) patch.style.clipPath = mask;
-  fixedArt.append(patch);
-}
-fixedArt.hidden = true;
-
-function sourceTerrain() {
-  const source = terrainSource.getContext("2d");
-  source.drawImage(reference, 0, 0);
-  for (const [x, y, w, h, sampleX, sampleY, sampleWidth = w, sampleHeight = h] of terrainPatches) {
-    const patch = document.createElement("canvas");
-    patch.width = w;
-    patch.height = h;
-    const pixels = patch.getContext("2d");
-    pixels.drawImage(reference, sampleX, sampleY, Math.min(sampleWidth, width - sampleX), sampleHeight, 0, 0, w, h);
-    pixels.globalCompositeOperation = "destination-in";
-    const fade = 9;
-    for (const [axis, start, end, length] of [
-      ["x", x !== 0, x + w < width, w],
-      ["y", y > minMapY, y + h < maxMapY, h],
-    ]) {
-      if (!start && !end) continue;
-      const mask = pixels.createLinearGradient(0, 0, axis === "x" ? length : 0, axis === "y" ? length : 0);
-      mask.addColorStop(0, start ? "transparent" : "black");
-      mask.addColorStop(fade / length, "black");
-      mask.addColorStop(1 - fade / length, "black");
-      mask.addColorStop(1, end ? "transparent" : "black");
-      pixels.fillStyle = mask;
-      pixels.fillRect(0, 0, w, h);
-    }
-    source.drawImage(patch, x, y);
-  }
-  ready = true;
+  if (!site.rect) continue;
+  const button = hotspot(mapButtons, id, site.name, site.rect, open);
+  button.classList.add("site");
+  const badge = caption(site.name, "site-sign");
+  badge.prepend(makeIcon(site.icon, 16, "#ffe09d"));
+  button.append(badge);
 }
 
-if (reference.complete && reference.naturalWidth) sourceTerrain();
-else reference.addEventListener("load", sourceTerrain, { once: true });
+for (const [id, name, style, ...rect] of hud) {
+  const icon = id === "power" ? "battle" : id === "vip" ? null : id;
+  const color = style.includes("nav") ? "#e6f4ff" : id === "energy" ? "#bff296" : "#ffe09a";
+  addHudControl(id, name, style, rect, icon, color);
+}
+
+for (const [id, { name, button, color }] of Object.entries(resources)) {
+  addHudControl(id, name, "resource", button, id, color);
+}
 
 function resize() {
   scale = Math.min(window.innerWidth / width, window.innerHeight / height);
@@ -144,48 +125,9 @@ window.addEventListener("resize", resize);
 resize();
 
 function moveCamera(x, y) {
-  if (!ready) return;
-  camera.x = Math.round(Math.max(-86, Math.min(86, x)));
-  camera.y = Math.round(Math.max(-86, Math.min(86, y)));
-  const home = camera.x === 0 && camera.y === 0;
-  terrain.hidden = home;
-  fixedArt.hidden = home;
-
-  if (!home) {
-    context.clearRect(0, 0, width, height);
-    context.save();
-    context.beginPath();
-    context.rect(0, minMapY, width, mapHeight);
-    context.clip();
-    const tile = (dx, dy) => context.drawImage(
-      terrainSource, 0, minMapY, width, mapHeight, dx, minMapY + dy, width, mapHeight,
-    );
-    // Mirror the edge of the supplied terrain wherever panning exposes a margin.
-    for (const col of [-1, 0, 1]) {
-      for (const row of [-1, 0, 1]) {
-        context.save();
-        context.translate(camera.x + col * width, camera.y + row * mapHeight);
-        if (col) {
-          context.translate(width, 0);
-          context.scale(-1, 1);
-        }
-        if (row) {
-          context.translate(0, minMapY + maxMapY);
-          context.scale(1, -1);
-        }
-        tile(0, 0);
-        context.restore();
-      }
-    }
-    context.restore();
-  }
-
-  for (const [id, button] of siteButtons) {
-    button.style.transform = `translate(${camera.x}px, ${camera.y}px)`;
-    const [px, py, boxWidth, boxHeight] = sites[id].rect;
-    button.hidden = px + camera.x + boxWidth < 0 || px + camera.x > width
-      || py + camera.y + boxHeight < minMapY || py + camera.y > maxMapY;
-  }
+  camera.x = Math.round(Math.max(-panX, Math.min(panX, x)));
+  camera.y = Math.round(Math.max(-panY, Math.min(panY, y)));
+  world.style.transform = "translate(" + camera.x + "px, " + camera.y + "px)";
 }
 
 mapControl.addEventListener("pointerdown", (event) => {
@@ -222,11 +164,11 @@ function compact(value) {
   return String(value);
 }
 
-function addValue(text, rect, kind = "") {
-  const value = setRect(document.createElement("span"), rect);
-  value.className = "hud-value " + kind;
+function setHudValue(id, text) {
+  const { value } = hudControls.get(id);
+  if (value.textContent === text && !value.hidden) return;
   value.textContent = text;
-  hudValues.append(value);
+  value.hidden = false;
 }
 
 function power() {
@@ -234,26 +176,28 @@ function power() {
 }
 
 function renderHud() {
-  hudValues.replaceChildren();
-  for (const [id, { name, value }] of Object.entries(resources)) {
-    hudButtons.querySelector(`[data-entry="${id}"]`).setAttribute("aria-label", name + " " + exact.format(state[id]));
-    if (state[id] !== initial[id]) addValue(id === "gems" ? exact.format(state[id]) : compact(state[id]), value);
+  for (const [id, { name }] of Object.entries(resources)) {
+    const exactAmount = exact.format(state[id]);
+    const tooltip = name + " " + exactAmount;
+    const { button } = hudControls.get(id);
+    button.setAttribute("aria-label", tooltip);
+    button.title = tooltip;
+    setHudValue(id, id === "gems" ? exactAmount : compact(state[id]));
   }
-  if (state.energy !== 35) addValue(state.energy + "/35", [11, 160, 54, 16], "energy");
-  if (state.level !== initial.level) addValue(state.level, [4, 61, 22, 20], "badge");
-  if (state.wins || state.level !== initial.level) addValue(exact.format(power()), [234, 53, 100, 21], "power");
-  if (state.packs !== initial.packs) addValue(state.packs, [302, 865, 21, 21], "badge");
-  if (state.mailRead) addValue("✓", [394, 865, 21, 21], "badge");
-  if (state.alliance) addValue("✓", [489, 865, 21, 21], "badge");
-  if (state.clearedCamp) {
-    const text = state.claimed.quest ? "首次讨伐 · 奖励已领取" : "成功击杀 1级怪物 (1/1)";
-    addValue(text, [70, 743, 225, 32], "quest");
-  }
+
+  setHudValue("energy", state.energy + "/35");
+  setHudValue("profile", "Lv. " + state.level);
+  setHudValue("power", exact.format(power()));
+  setHudValue("bag", String(state.packs));
+  setHudValue("chat", "Ranran：我慢慢玩哈哈哈");
+  setHudValue("quest", state.claimed.quest ? "首次讨伐 · 奖励已领取" : "成功击杀 1 级怪物（" + Number(state.clearedCamp) + "/1）");
+  hudControls.get("quest").button.classList.toggle("reward-ready", state.clearedCamp && !state.claimed.quest);
+  hudControls.get("mail").button.classList.toggle("unread", !state.mailRead);
 }
 
 function secondsLeft(key) {
   const elapsed = state.startedAt ? Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000)) : 0;
-  return Math.max(0, clocks[key].seconds - elapsed);
+  return Math.max(0, clocks[key] - elapsed);
 }
 
 function formatTime(seconds) {
@@ -261,19 +205,11 @@ function formatTime(seconds) {
   const hours = Math.floor(seconds / 3600) % 24;
   const minutes = Math.floor(seconds / 60) % 60;
   const clock = [hours, minutes, seconds % 60].map(part => String(part).padStart(2, "0")).join(":");
-  return days ? days + "d:" + clock : clock;
+  return days ? days + "d " + clock : clock;
 }
 
 function renderTimers() {
-  timerValues.replaceChildren();
-  if (!state.startedAt) return;
-
-  for (const [key, { rect }] of Object.entries(clocks)) {
-    const timer = setRect(document.createElement("span"), rect);
-    timer.className = "hud-timer";
-    timer.textContent = formatTime(secondsLeft(key));
-    timerValues.append(timer);
-  }
+  for (const key of Object.keys(clocks)) setHudValue(key, formatTime(secondsLeft(key)));
   for (const timer of panelContent.querySelectorAll("[data-clock]")) {
     timer.textContent = formatTime(secondsLeft(timer.dataset.clock));
   }
