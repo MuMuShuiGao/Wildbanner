@@ -34,10 +34,7 @@ const atlasCells = new Map([
   ["help", 8], ["scout", 9], ["field", 10], ["heroes", 11],
   ["bag", 12], ["mail", 13], ["alliance", 14], ["profile", 15],
 ]);
-const iconAtlas = new Image();
-iconAtlas.src = "assets/hud-icons.avif";
-const atlasReady = iconAtlas.decode().then(() => true, () => false);
-let encounterAtlas;
+let atlasReady;
 let encounterReady;
 let forgeReady;
 
@@ -69,10 +66,11 @@ function makeIcon(name, size, color, art) {
 
   const cell = atlasCells.get(art);
   if (cell !== undefined) {
+    if (!atlasReady) atlasReady = loadAtlas("assets/hud-icons.avif");
     canvas.classList.add("art-icon");
-    atlasReady.then((decoded) => {
-      if (!decoded) return;
-      drawAtlasCell(canvas, iconAtlas, cell, 4);
+    atlasReady.then(atlas => {
+      if (!atlas) { atlasReady = null; return; }
+      drawAtlasCell(canvas, atlas, cell, 4);
       canvas.dataset.art = art;
     });
   }
@@ -82,26 +80,22 @@ function makeIcon(name, size, color, art) {
 function encounterPortrait(id, fallback, size) {
   const advanced = encounters[id].art;
   if (advanced !== undefined) return forgeIcon(id, advanced, fallback, size, "portrait");
-  if (!encounterAtlas) {
-    encounterAtlas = new Image();
-    encounterAtlas.src = "assets/encounter-portraits.avif";
-    encounterReady = encounterAtlas.decode().then(() => true, () => false);
-  }
+  if (!encounterReady) encounterReady = loadAtlas("assets/encounter-portraits.avif");
   const canvas = makeIcon(fallback, size, "#ffe09a");
   const cell = { camp: 0, hunt: 1, treasure: 2 }[id];
-  encounterReady.then(decoded => {
-    if (!decoded) return;
-    drawAtlasCell(canvas, encounterAtlas, cell, 3);
+  encounterReady.then(atlas => {
+    if (!atlas) { encounterReady = null; return; }
+    drawAtlasCell(canvas, atlas, cell, 3);
     canvas.dataset.portrait = id;
   });
   return canvas;
 }
 
-async function loadForgeAtlas() {
+async function loadAtlas(path) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const atlas = new Image();
     const suffix = attempt ? "?retry=" + attempt : "";
-    atlas.src = "assets/forge-expedition.avif" + suffix;
+    atlas.src = path + suffix;
     let timeout;
     try {
       await Promise.race([
@@ -115,15 +109,14 @@ async function loadForgeAtlas() {
       window.clearTimeout(timeout);
     }
   }
-  forgeReady = null;
   return null;
 }
 
 function forgeIcon(id, cell, fallback, size, purpose = "gear") {
-  if (!forgeReady) forgeReady = loadForgeAtlas();
+  if (!forgeReady) forgeReady = loadAtlas("assets/forge-expedition.avif");
   const canvas = makeIcon(fallback, size, "#92592b");
   forgeReady.then(atlas => {
-    if (!atlas) return;
+    if (!atlas) { forgeReady = null; return; }
     drawAtlasCell(canvas, atlas, cell, 3);
     canvas.dataset[purpose] = id;
   });
