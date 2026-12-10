@@ -37,6 +37,17 @@ const atlasCells = new Map([
 const iconAtlas = new Image();
 iconAtlas.src = "assets/hud-icons.avif";
 const atlasReady = iconAtlas.decode().then(() => true, () => false);
+let encounterAtlas;
+let encounterReady;
+
+function drawAtlasCell(canvas, atlas, cell, columns) {
+  const size = atlas.naturalWidth / columns;
+  const x = (cell % columns) * size;
+  const y = Math.floor(cell / columns) * size;
+  const ink = canvas.getContext("2d");
+  ink.clearRect(0, 0, 24, 24);
+  ink.drawImage(atlas, x, y, size, size, 0, 0, 24, 24);
+}
 
 function makeIcon(name, size, color, art) {
   const canvas = document.createElement("canvas");
@@ -60,13 +71,25 @@ function makeIcon(name, size, color, art) {
     canvas.classList.add("art-icon");
     atlasReady.then((decoded) => {
       if (!decoded) return;
-      const cellSize = iconAtlas.naturalWidth / 4;
-      const x = (cell % 4) * cellSize;
-      const y = Math.floor(cell / 4) * cellSize;
-      ink.clearRect(0, 0, 24, 24);
-      ink.drawImage(iconAtlas, x, y, cellSize, cellSize, 0, 0, 24, 24);
+      drawAtlasCell(canvas, iconAtlas, cell, 4);
       canvas.dataset.art = art;
     });
   }
+  return canvas;
+}
+
+function encounterPortrait(id, fallback, size) {
+  if (!encounterAtlas) {
+    encounterAtlas = new Image();
+    encounterAtlas.src = "assets/encounter-portraits.avif";
+    encounterReady = encounterAtlas.decode().then(() => true, () => false);
+  }
+  const canvas = makeIcon(fallback, size, "#ffe09a");
+  const cell = { camp: 0, hunt: 1, treasure: 2 }[id];
+  encounterReady.then(decoded => {
+    if (!decoded) return;
+    drawAtlasCell(canvas, encounterAtlas, cell, 3);
+    canvas.dataset.portrait = id;
+  });
   return canvas;
 }

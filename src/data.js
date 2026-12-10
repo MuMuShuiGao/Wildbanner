@@ -16,6 +16,10 @@ const initial = {
   alliance: false,
   donated: 0,
   startedAt: 0,
+  energyAt: 0,
+  battle: null,
+  records: {},
+  bounty: { day: "", wins: {}, claimed: 0 },
   claimed: {},
 };
 

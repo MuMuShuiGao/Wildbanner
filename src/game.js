@@ -11,13 +11,14 @@ const mapButtons = document.querySelector("#map-hotspots");
 const hudButtons = document.querySelector("#hud-hotspots");
 const panel = document.querySelector("#panel");
 const panelContent = document.querySelector("#panel-content");
+const backPanel = document.querySelector("#back-panel");
 const toast = document.querySelector("#toast");
 const hudControls = new Map();
 
 let state = load();
 let scale = 1;
 let activePanel;
-let lastBattle;
+const panelHistory = [];
 let lastTrigger;
 let drag;
 let toastTimer;
@@ -35,6 +36,19 @@ function load() {
     }
     saved.energy = Math.min(saved.energy, 35);
     saved.level = Math.max(initial.level, saved.level);
+    if (saved.energy < 35 && (!saved.energyAt || saved.energyAt > Date.now())) saved.energyAt = Date.now();
+    saved.battle = restoreBattle(raw.battle);
+    for (const id of Object.keys(encounters)) {
+      const record = raw.records?.[id];
+      if (Number.isInteger(record) && record >= 1 && record <= 3) saved.records[id] = record;
+    }
+    if (raw.bounty?.day === dayKey()) {
+      saved.bounty.day = raw.bounty.day;
+      saved.bounty.claimed = Number.isInteger(raw.bounty.claimed) ? raw.bounty.claimed & 7 : 0;
+      for (const id of Object.keys(encounters)) {
+        if (raw.bounty.wins?.[id] === true) saved.bounty.wins[id] = true;
+      }
+    }
     saved.clearedCamp = raw.clearedCamp === true;
     saved.mailRead = raw.mailRead === true;
     saved.alliance = raw.alliance === true;
@@ -187,6 +201,22 @@ function power() {
   return 7443862 + 18500 * (state.level - initial.level) + 140 * state.wins;
 }
 
+function regenerate(now = Date.now()) {
+  if (state.energy >= 35) return false;
+  const elapsed = Math.max(0, now - state.energyAt);
+  const recovered = Math.floor(elapsed / STAMINA_INTERVAL);
+  if (!recovered) return false;
+  state.energy = Math.min(35, state.energy + recovered);
+  state.energyAt = state.energy === 35 ? 0 : state.energyAt + recovered * STAMINA_INTERVAL;
+  return true;
+}
+
+function dailyBounty() {
+  const today = dayKey();
+  if (state.bounty.day !== today) state.bounty = { day: today, wins: {}, claimed: 0 };
+  return state.bounty;
+}
+
 function renderHud() {
   for (const [id, { name }] of Object.entries(resources)) {
     const exactAmount = exact.format(state[id]);
@@ -202,8 +232,13 @@ function renderHud() {
   setHudValue("power", exact.format(power()));
   setHudValue("bag", String(state.packs));
   setHudValue("chat", "Ranran：我慢慢玩哈哈哈");
-  setHudValue("quest", state.claimed.quest ? "首次讨伐 · 奖励已领取" : "成功击杀 1 级怪物（" + Number(state.clearedCamp) + "/1）");
-  hudControls.get("quest").button.classList.toggle("reward-ready", state.clearedCamp && !state.claimed.quest);
+  const bounty = dailyBounty();
+  const earned = Object.keys(bounty.wins).length;
+  const available = bounties.some(({ count }, index) => earned >= count && !(bounty.claimed & (1 << index)));
+  setHudValue("quest", available ? "每日悬赏 · 有奖励待领取" : state.claimed.quest
+    ? "今日远征 · " + earned + "/3 据点"
+    : "首次讨伐 · " + Number(state.clearedCamp) + "/1");
+  hudControls.get("quest").button.classList.toggle("reward-ready", available || (state.clearedCamp && !state.claimed.quest));
   hudControls.get("mail").button.classList.toggle("unread", !state.mailRead);
   hudControls.get("gifts").button.classList.toggle("has-reward", !state.claimed.gift);
   hudControls.get("help").button.classList.toggle("has-reward", state.alliance && !state.claimed.help);
@@ -223,6 +258,14 @@ function formatTime(seconds) {
 }
 
 function renderTimers() {
+  const newDay = state.bounty.day !== dayKey();
+  const recovered = regenerate();
+  if (newDay || recovered) {
+    renderHud();
+    save();
+    const refreshEnergy = recovered && (activePanel === "energy" || activePanel === "market" || Object.hasOwn(encounters, activePanel));
+    if (panel.open && (refreshEnergy || (newDay && (activePanel === "quest" || activePanel === "bounty")))) renderPanel();
+  }
   for (const key of Object.keys(clocks)) setHudValue(key, formatTime(secondsLeft(key)));
   hudControls.get("timed").button.classList.toggle("has-reward", !state.claimed.timed && secondsLeft("timed") > 0);
   hudControls.get("season").button.classList.toggle("has-reward", state.wins >= 3 && !state.claimed.season && secondsLeft("season") > 0);
@@ -243,18 +286,35 @@ function showClock(key, label) {
 }
 
 function open(id, trigger) {
-  if (activePanel !== id || !panel.open) lastBattle = null;
-  activePanel = id;
+  if (panel.open && activePanel === id) return;
+  if (panel.open) panelHistory.push(activePanel);
   if (!panel.open) {
+    panelHistory.length = 0;
     lastTrigger = trigger;
     mapControl.inert = true;
     mapButtons.inert = true;
     hudButtons.inert = true;
     panel.show();
   }
+  navigatePanel(id, panelHistory.length ? "forward" : "");
+}
+
+function navigatePanel(id, direction) {
+  activePanel = id;
   renderPanel();
+  panel.scrollTop = 0;
+  backPanel.hidden = panelHistory.length === 0;
+  if (direction && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const animation of panelContent.getAnimations()) animation.cancel();
+    panelContent.animate([{ opacity: .45, transform: "translateX(" + (direction === "back" ? -14 : 14) + "px)" },
+      { opacity: 1, transform: "translateX(0)" }], { duration: 210, easing: "ease-out" });
+  }
   document.querySelector("#close-panel").focus();
 }
+
+backPanel.addEventListener("click", () => {
+  if (panelHistory.length) navigatePanel(panelHistory.pop(), "back");
+});
 
 function close() {
   panel.close();
@@ -275,7 +335,7 @@ document.addEventListener("keydown", (event) => {
     close();
   }
   if (event.key === "Tab") {
-    const stops = [...panel.querySelectorAll("button:not(:disabled)")];
+    const stops = [...panel.querySelectorAll("button:not(:disabled):not([hidden])")];
     const first = stops[0];
     const last = stops.at(-1);
     if (event.shiftKey && document.activeElement === first) {
@@ -296,6 +356,7 @@ function announce(message) {
 
 function update(message) {
   if (!state.startedAt) state.startedAt = Date.now();
+  save();
   renderHud();
   if (panel.open) {
     renderPanel();
@@ -303,7 +364,6 @@ function update(message) {
   }
   renderTimers();
   if (message) announce(message);
-  save();
 }
 
 function heading(kicker, title, summary) {
@@ -339,7 +399,7 @@ function card(title, details, label, callback, disabled = false) {
 }
 
 function rewardText(reward) {
-  return Object.entries(reward).map(([id, amount]) => resources[id].name + " +" + exact.format(amount)).join(" · ");
+  return Object.entries(reward).map(([id, amount]) => (resources[id]?.name ?? "领主补给") + " +" + exact.format(amount)).join(" · ");
 }
 
 function give(reward) {
@@ -361,20 +421,138 @@ function claimCard(id, title, reward, detail = "") {
     () => claim(id, reward), claimed || expired);
 }
 
-function fight(id) {
-  const target = sites[id];
-  if (state.energy < target.cost) return;
-  state.energy -= target.cost;
-  if (state.level < target.difficulty) {
-    lastBattle = { won: false, detail: "本次消耗 " + target.cost + " 点体力。升级英雄后可重新挑战。" };
-    update("讨伐失败 · 提升英雄等级后再来挑战");
+function startBattle(id) {
+  if (state.battle && !state.battle.result) {
+    open("encounter");
     return;
   }
-  state.wins += 1;
-  if (id === "camp") state.clearedCamp = true;
-  give(target.reward);
-  lastBattle = { won: true, detail: rewardText(target.reward) };
-  update("讨伐胜利 · " + rewardText(target.reward));
+  regenerate();
+  if (state.energy < sites[id].cost) return;
+  if (state.energy === 35) state.energyAt = Date.now();
+  state.energy -= sites[id].cost;
+  state.battle = makeBattle(id, state.level);
+  update();
+  open("encounter");
+}
+
+function actInBattle(action) {
+  const battle = state.battle;
+  const priorHealth = battle?.hp;
+  const priorEnemyHealth = battle?.enemyHp;
+  if (!battle || !playRound(battle, action)) return;
+  if (battle.result === "won") {
+    const { id } = battle;
+    const previous = state.records[id] || 0;
+    battle.first = previous === 0;
+    battle.mastery = battle.stars === 3 && previous < 3;
+    state.records[id] = Math.max(previous, battle.stars);
+    state.wins += 1;
+    if (id === "camp") state.clearedCamp = true;
+    dailyBounty().wins[id] = true;
+    const rewards = [sites[id].reward];
+    if (battle.first) rewards.push(encounters[id].first);
+    if (battle.mastery) rewards.push(encounters[id].mastery);
+    for (const reward of rewards) {
+      for (const [key, amount] of Object.entries(reward)) battle.reward[key] = (battle.reward[key] || 0) + amount;
+    }
+    give(battle.reward);
+  }
+  update();
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const [side, damaged] of [["ally", battle.hp < priorHealth], ["enemy", battle.enemyHp < priorEnemyHealth]]) {
+      if (damaged) panelContent.querySelector(".fighter." + side)?.animate(
+        [{ transform: "translateX(0)" }, { transform: "translateX(-4px)", filter: "brightness(1.22)" },
+          { transform: "translateX(3px)" }, { transform: "translateX(0)" }],
+        { duration: 190, easing: "ease-out" });
+    }
+  }
+  const next = panelContent.querySelector('[data-tactic="' + action + '"]:not(:disabled), .battle-result .action');
+  (next ?? panelContent.querySelector("[data-tactic]"))?.focus({ preventScroll: true });
+}
+
+function fighter(name, portrait, hp, max, side) {
+  const node = document.createElement("section");
+  node.className = "fighter " + side;
+  const title = document.createElement("h2");
+  title.textContent = name;
+  const health = document.createElement("progress");
+  health.value = hp;
+  health.max = max;
+  health.setAttribute("aria-label", name + "生命");
+  const number = document.createElement("strong");
+  number.textContent = hp + " / " + max;
+  node.append(portrait, title, health, number);
+  return node;
+}
+
+function renderEncounter() {
+  const battle = state.battle;
+  if (!battle) {
+    screens.battle();
+    return;
+  }
+  const { id } = battle;
+  const enemy = encounters[id];
+  heading(sites[id].name, battle.result ? "远征结算" : "迎战" + enemy.name);
+  const scene = document.createElement("div");
+  scene.className = "battle-scene";
+  scene.append(fighter("出战英雄", makeIcon("profile", 78, "#ffe09a", "profile"), battle.hp, battle.maxHp, "ally"),
+    fighter(enemy.name, encounterPortrait(id, enemy.icon, 78), battle.enemyHp, enemy.hp, "enemy"));
+  panelContent.append(scene);
+  if (battle.result) {
+    const won = battle.result === "won";
+    const title = won ? "讨伐胜利　" + "★".repeat(battle.stars) + "☆".repeat(3 - battle.stars)
+      : battle.result === "withdrawn" ? "已撤退" : "讨伐失败";
+    card(title, won ? "已入账 · " + rewardText(battle.reward)
+      : "本次体力已消耗。可先训练英雄，或调整架盾与破阵的时机。",
+    "返回据点", () => {
+      panelHistory.length = 0;
+      navigatePanel(id, "back");
+    });
+    panelContent.lastElementChild.classList.add("battle-result");
+    if (won) panelContent.lastElementChild.classList.add("victory");
+    if (won && battle.first) card("据点首胜", rewardText(enemy.first));
+    if (won && battle.mastery) card("三星精通", rewardText(enemy.mastery));
+    return;
+  }
+
+  const [intent, amount] = enemyMove(battle);
+  const intentText = { attack: "挥击 · " + amount + " 伤害", charge: "蓄力重击 · " + amount + " 伤害，可用破阵打断",
+    guard: "防守 · 抵消 " + amount + " 点突击伤害" };
+  const status = document.createElement("p");
+  status.className = "battle-intent " + intent;
+  status.textContent = "第 " + battle.turn + " / " + MAX_ROUNDS + " 回合　" + intentText[intent];
+  const focus = document.createElement("p");
+  focus.className = "battle-focus";
+  focus.textContent = "斗志　" + "◆".repeat(battle.focus) + "◇".repeat(3 - battle.focus);
+  const actions = document.createElement("div");
+  actions.className = "battle-actions";
+  for (const [key, tactic] of Object.entries(tactics)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action";
+    button.dataset.tactic = key;
+    button.disabled = key === "break" && battle.focus < 2;
+    button.append(makeIcon(tactic.icon, 32, "#724520", tactic.icon === "battle" ? "battle" : undefined),
+      document.createTextNode(tactic.name));
+    const effect = document.createElement("small");
+    effect.textContent = key === "break" ? "消耗 2 斗志" : key === "brace" ? "抵挡大部分伤害" : "恢复 1 斗志";
+    button.append(effect);
+    button.setAttribute("aria-label", tactic.name + "。" + tactic.hint);
+    button.title = tactic.hint;
+    button.addEventListener("click", () => actInBattle(key));
+    actions.append(button);
+  }
+  const hint = document.createElement("p");
+  hint.className = "round-feedback";
+  hint.setAttribute("role", "status");
+  hint.textContent = battle.log[0] || "突击与架盾积攒斗志，破阵穿甲并打断蓄力。";
+  const withdraw = document.createElement("button");
+  withdraw.className = "battle-withdraw";
+  withdraw.type = "button";
+  withdraw.textContent = "撤退";
+  withdraw.addEventListener("click", () => open("withdraw"));
+  panelContent.append(status, focus, actions, hint, withdraw);
 }
 
 function renderSite(id) {
@@ -384,16 +562,22 @@ function renderSite(id) {
     claimCard(id, "据点奖励", target.reward);
     return;
   }
-  if (lastBattle) card(lastBattle.won ? "讨伐胜利" : "讨伐失败", lastBattle.detail);
-  card("目标等级 " + target.difficulty,
-    "消耗 " + target.cost + " 体力 · 当前体力 " + state.energy + "/35 · " + rewardText(target.reward),
-    state.energy < target.cost ? "体力不足" : "派遣英雄", () => fight(id), state.energy < target.cost);
+  const enemy = encounters[id];
+  const ongoing = state.battle && !state.battle.result;
+  card(enemy.name + " · 推荐等级 " + target.difficulty,
+    "消耗 " + target.cost + " 体力 · 当前 " + state.energy + "/35 · 战利品 " + rewardText(target.reward),
+    ongoing ? "继续未完战斗" : state.energy < target.cost ? "体力不足" : "派遣英雄",
+    () => startBattle(id), !ongoing && state.energy < target.cost);
+  const best = state.records[id] || 0;
+  card("据点战绩", best ? "最高 " + best + " 星 · 三星要求六回合内胜利并保留七成生命。"
+    : "首胜 " + rewardText(enemy.first) + " · 三星精通 " + rewardText(enemy.mastery));
 }
 
 function restoreEnergy() {
   if (state.energy === 35 || state.gems < 60) return;
   state.gems -= 60;
   state.energy = Math.min(35, state.energy + 10);
+  if (state.energy === 35) state.energyAt = 0;
   update("已补充体力 · " + state.energy + "/35");
 }
 
@@ -428,6 +612,19 @@ function renderPanel() {
 }
 
 const screens = {
+  encounter: renderEncounter,
+  withdraw() {
+    heading("野外远征", "撤退确认");
+    card("结束这场战斗", "已消耗的体力会计入本次出征。",
+      "确认撤退", () => {
+        if (!state.battle || state.battle.result) return;
+        state.battle.result = "withdrawn";
+        panelHistory.pop();
+        update();
+        navigatePanel("encounter", "back");
+      });
+    card("继续作战", "回到当前回合。", "回到战斗", () => backPanel.click());
+  },
   profile() {
     heading("领主资料", "玩家 " + state.level + " 级");
     card("领主战力", exact.format(power()));
@@ -443,6 +640,7 @@ const screens = {
   },
   energy() {
     heading("军队补给", "体力 " + state.energy + "/35");
+    card("自然回复", "每 6 分钟恢复 1 点，最多持有 35 点。");
     card("体力补充", "消耗 60 宝石，恢复最多 10 点体力。", "补充体力", restoreEnergy,
       state.energy === 35 || state.gems < 60);
   },
@@ -475,16 +673,20 @@ const screens = {
   },
   battle() {
     heading("野外", "交战");
-    for (const id of ["camp", "hunt", "treasure"]) {
+    if (state.battle && !state.battle.result) {
+      card("未完战斗", sites[state.battle.id].name + " · 第 " + state.battle.turn + " 回合", "继续战斗", () => open("encounter"));
+    }
+    for (const id of Object.keys(encounters)) {
       const target = sites[id];
-      card(target.name, "目标等级 " + target.difficulty + " · " + target.cost + " 体力", "查看", () => open(id));
+      card(target.name, "推荐等级 " + target.difficulty + " · " + target.cost + " 体力" +
+        (state.records[id] ? " · 最高 " + state.records[id] + " 星" : ""), "查看", () => open(id));
     }
   },
   guide() {
     heading("征战手册", "野外行动");
     card("探索", "拖动野外地图移动视野，选择标注的据点。点击「野外」可以回到初始视野。");
-    card("交战", "派遣英雄会消耗体力。英雄等级达到目标等级时可赢得挑战。");
-    card("成长", "打开背包补给可获得资源。完成首次讨伐后，到任务面板领取奖励。");
+    card("交战", "先看敌方的招式预告。遇到重击，可以架盾抵挡，也可以消耗 2 点斗志破阵打断。");
+    card("成长", "出战消耗体力。胜利自动结算战利品，首次胜利和首次三星额外奖励。到任务面板领取每日悬赏。");
   },
   help() {
     heading("同盟", "援助");
@@ -498,9 +700,30 @@ const screens = {
     }
   },
   quest() {
-    heading("任务", "首次野外讨伐", "成功击杀 1 级怪物。");
+    heading("远征", "任务");
+    card("每日悬赏", "今日已击败 " + Object.keys(dailyBounty().wins).length + " / 3 个不同据点。",
+      "查看悬赏", () => open("bounty"));
     if (!state.clearedCamp) card("讨伐进度 0/1", "蛮兵营有适合首次讨伐的目标。", "前往蛮兵营", () => open("camp"));
     else claimCard("quest", "讨伐进度 1/1", { gems: 250, food: 500000 });
+  },
+  bounty() {
+    const today = dailyBounty();
+    const wins = Object.keys(today.wins);
+    heading("每日任务", "远征悬赏", "每天记录不同据点的胜利，本地时间零点刷新。");
+    card("今日战绩 " + wins.length + "/3", wins.length ? wins.map(id => sites[id].name).join("、") : "从蛮兵营开始挑战。",
+      "查看交战", () => open("battle"));
+    bounties.forEach(({ count, reward }, index) => {
+      const bit = 1 << index;
+      const claimed = Boolean(today.claimed & bit);
+      const ready = wins.length >= count;
+      card("击败 " + count + " 个据点", rewardText(reward), claimed ? "已领取" : ready ? "领取悬赏" : "尚未达成", () => {
+        const live = dailyBounty();
+        if (live.day !== today.day || Object.keys(live.wins).length < count || (live.claimed & bit)) return;
+        live.claimed |= bit;
+        give(reward);
+        update("悬赏已领取 · " + rewardText(reward));
+      }, !ready || claimed);
+    });
   },
   chat() {
     heading("聊天记录", "野外频道");
@@ -508,7 +731,8 @@ const screens = {
     card("Ranran", "我慢慢玩哈哈哈");
   },
   heroes() {
-    heading("英雄", "等级 " + state.level, "升级英雄可以挑战更高等级的野外目标。");
+    const stats = makeBattle("camp", state.level);
+    heading("英雄", "等级 " + state.level, "出战生命 " + stats.maxHp + " · 突击伤害 " + stats.attack);
     card("训练英雄", "消耗粮食 500,000 和矿石 20。", "提升等级", upgrade,
       state.food < 500000 || state.ore < 20);
   },
@@ -542,6 +766,7 @@ const screens = {
   },
 };
 
+regenerate();
 renderHud();
 renderTimers();
 window.setInterval(renderTimers, 1000);

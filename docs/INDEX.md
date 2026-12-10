@@ -27,6 +27,7 @@
 | [0003-hd-world.md](decisions/0003-hd-world.md) | 生效中 | 用单张高清地形和浏览器绘制的界面替代整屏位图 |
 | [0004-inline-release.md](decisions/0004-inline-release.md) | 生效中 | 把前端代码合并到发布入口，减少首屏请求和静态副本 |
 | [0005-hud-atlas.md](decisions/0005-hud-atlas.md) | 生效中 | 用单张透明图集呈现彩色道具图标 |
+| [0006-tactical-expeditions.md](decisions/0006-tactical-expeditions.md) | 生效中 | 通过招式预告、可恢复战斗和分层奖励扩展野外循环 |
 | `templates/` | — | 6 份模板：adr / prd / design / refactor / milestone / incident。目录本身无状态，模板自带的 `草案` 是占位提醒 |
 
 `decisions/`、`design/`、`refactor/` 下每新增一份文档，就在这里补一行——格式是「链接 + 状态 + 说明」，状态照抄该文档头部的 `> 状态：`，说明照抄 `> 摘要：`。改名或删文档同样要回来改这张表。
