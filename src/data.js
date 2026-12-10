@@ -9,6 +9,10 @@ const initial = {
   gems: 1841420,
   energy: 35,
   level: 19,
+  merit: 0,
+  cores: 0,
+  gear: {},
+  equipped: {},
   wins: 0,
   clearedCamp: false,
   packs: 32,
@@ -59,9 +63,12 @@ const hud = [
 
 const sites = {
   observatory: { name: "占星台", icon: "observatory", rect: [45, 197, 147, 156], details: "登上占星台，寻找一份藏在遗迹中的星图。", reward: { gems: 60 } },
-  camp: { name: "蛮兵营", icon: "battle", rect: [26, 527, 134, 143], details: "击退营地外的巡逻怪物，完成首次野外讨伐。", cost: 5, difficulty: 1, reward: { food: 180000, stone: 120 } },
-  treasure: { name: "宝藏试炼", icon: "gems", rect: [224, 714, 127, 59], details: "打通试炼通道，带回守卫的矿石。", cost: 8, difficulty: 20, reward: { ore: 45, gems: 180 } },
+  camp: { name: "蛮兵营", icon: "battle", rect: [26, 527, 134, 143], details: "击退营地外的巡逻怪物，完成首次野外讨伐。", cost: 5, difficulty: 19, reward: { food: 180000, stone: 120, merit: 90, cores: 4 } },
+  treasure: { name: "宝藏试炼", icon: "gems", rect: [224, 714, 127, 59], details: "打通试炼通道，带回守卫的矿石。", cost: 8, difficulty: 20, reward: { ore: 45, gems: 180, merit: 145, cores: 6 } },
   chest: { name: "遗落宝箱", icon: "timed", rect: [145, 465, 92, 73], details: "旅途中遗落的补给箱，打开可获得物资。", reward: { wood: 250000 } },
   outpost: { name: "峡谷哨站", icon: "scout", rect: [329, 360, 115, 62], details: "沿峡谷侦察，领取哨站提供的木材。", reward: { wood: 160000 } },
-  hunt: { name: "哥布林大搜捕", details: "搜索峡谷边缘，击败带走营地补给的哥布林。", cost: 6, difficulty: 18, reward: { ore: 24, gems: 80 } },
+  hunt: { name: "哥布林大搜捕", details: "搜索峡谷边缘，击败带走营地补给的哥布林。", cost: 6, difficulty: 20, reward: { ore: 24, gems: 80, merit: 115, cores: 5 } },
+  gate: { name: "赤焰关", details: "熔岩守关者擅长交替重击与格挡。", requires: "treasure", cost: 9, difficulty: 22, reward: { ore: 54, stone: 160, gems: 200, merit: 180, cores: 8 } },
+  ridge: { name: "霜脊堡", details: "霜脊领主会连续进攻，用架盾保住生命。", requires: "gate", cost: 10, difficulty: 23, reward: { ore: 65, stone: 200, gems: 240, merit: 225, cores: 10 } },
+  sanctum: { name: "日曜圣殿", details: "日曜巨像开场便会蓄力，随后转入坚固的防守。", requires: "ridge", cost: 11, difficulty: 25, reward: { ore: 80, stone: 260, gems: 300, merit: 270, cores: 13 } },
 };

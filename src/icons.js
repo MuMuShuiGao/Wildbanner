@@ -39,6 +39,8 @@ iconAtlas.src = "assets/hud-icons.avif";
 const atlasReady = iconAtlas.decode().then(() => true, () => false);
 let encounterAtlas;
 let encounterReady;
+let forgeAtlas;
+let forgeReady;
 
 function drawAtlasCell(canvas, atlas, cell, columns) {
   const size = atlas.naturalWidth / columns;
@@ -79,6 +81,8 @@ function makeIcon(name, size, color, art) {
 }
 
 function encounterPortrait(id, fallback, size) {
+  const advanced = encounters[id].art;
+  if (advanced !== undefined) return forgeIcon(id, advanced, fallback, size, "portrait");
   if (!encounterAtlas) {
     encounterAtlas = new Image();
     encounterAtlas.src = "assets/encounter-portraits.avif";
@@ -90,6 +94,21 @@ function encounterPortrait(id, fallback, size) {
     if (!decoded) return;
     drawAtlasCell(canvas, encounterAtlas, cell, 3);
     canvas.dataset.portrait = id;
+  });
+  return canvas;
+}
+
+function forgeIcon(id, cell, fallback, size, purpose = "gear") {
+  if (!forgeAtlas) {
+    forgeAtlas = new Image();
+    forgeAtlas.src = "assets/forge-expedition.avif";
+    forgeReady = forgeAtlas.decode().then(() => true, () => false);
+  }
+  const canvas = makeIcon(fallback, size, "#92592b");
+  forgeReady.then(decoded => {
+    if (!decoded) return;
+    drawAtlasCell(canvas, forgeAtlas, cell, 3);
+    canvas.dataset[purpose] = id;
   });
   return canvas;
 }

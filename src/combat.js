@@ -16,6 +16,21 @@ const encounters = {
     moves: [["guard", 15], ["charge", 46], ["attack", 21], ["charge", 38]],
     first: { stone: 600, gems: 300 }, mastery: { gems: 150 },
   },
+  gate: {
+    name: "熔岩守关者", icon: "battle", art: 6, hp: 174,
+    moves: [["attack", 30], ["charge", 53], ["guard", 18], ["charge", 44]],
+    first: { food: 320000, cores: 4 }, mastery: { ore: 60 },
+  },
+  ridge: {
+    name: "霜脊领主", icon: "heroes", art: 7, hp: 220,
+    moves: [["guard", 24], ["charge", 61], ["attack", 32], ["attack", 35]],
+    first: { food: 450000, cores: 5 }, mastery: { stone: 420 },
+  },
+  sanctum: {
+    name: "日曜巨像", icon: "season", art: 8, hp: 270,
+    moves: [["charge", 63], ["guard", 30], ["attack", 38], ["charge", 72], ["guard", 26]],
+    first: { food: 600000, cores: 7 }, mastery: { gems: 450 },
+  },
 };
 const tactics = {
   strike: { name: "突击", icon: "battle", hint: "造成伤害，恢复 1 点斗志。" },
@@ -30,10 +45,9 @@ const bounties = [
 const STAMINA_INTERVAL = 6 * 60 * 1000;
 const MAX_ROUNDS = 12;
 
-function makeBattle(id, level) {
-  const growth = Math.min(20, level - initial.level);
-  const hp = 104 + growth * 3;
-  return { id, hp, maxHp: hp, attack: 20 + growth * 2, enemyHp: encounters[id].hp, turn: 1, focus: 1,
+function makeBattle(id, level, gear, equipped) {
+  const { hp, focus, attack, armor, breakBonus } = heroStats(level, gear, equipped);
+  return { id, hp, maxHp: hp, attack, armor, breakBonus, enemyHp: encounters[id].hp, turn: 1, focus,
     result: null, stars: 0, reward: {}, first: false, mastery: false, log: [] };
 }
 
@@ -46,13 +60,14 @@ function playRound(battle, action) {
   if (battle.result || !Object.hasOwn(tactics, action) || (action === "break" && battle.focus < 2)) return false;
   const [intent, amount] = enemyMove(battle);
   const damage = action === "brace" ? 0
-    : action === "break" ? battle.attack + 16
+    : action === "break" ? battle.attack + 16 + battle.breakBonus
     : Math.max(1, battle.attack - (intent === "guard" ? amount : 0));
   battle.focus = action === "break" ? battle.focus - 2 : Math.min(3, battle.focus + 1);
   battle.enemyHp = Math.max(0, battle.enemyHp - damage);
   const interrupted = action === "break" && intent === "charge";
+  const incoming = Math.max(1, amount - battle.armor);
   const counter = !battle.enemyHp || interrupted || intent === "guard" ? 0
-    : action === "brace" ? Math.ceil(amount / 4) : amount;
+    : action === "brace" ? Math.ceil(incoming / 4) : incoming;
   battle.hp = Math.max(0, battle.hp - counter);
   battle.log.unshift("第 " + battle.turn + " 回合 · " + tactics[action].name
     + (damage ? "造成 " + damage + " 伤害" : "护住阵线")
@@ -73,12 +88,14 @@ function playRound(battle, action) {
 
 function restoreBattle(raw) {
   if (!raw || !Object.hasOwn(encounters, raw.id)) return null;
-  const ranges = { hp: [1, 164], maxHp: [104, 164], attack: [20, 60],
+  const ranges = { hp: [1, 239], maxHp: [104, 239], attack: [20, 80],
     enemyHp: [1, encounters[raw.id].hp], turn: [1, MAX_ROUNDS], focus: [0, 3] };
   if (raw.result !== null || raw.hp > raw.maxHp
     || Object.entries(ranges).some(([key, [min, max]]) => !Number.isInteger(raw[key]) || raw[key] < min || raw[key] > max)) return null;
   const battle = makeBattle(raw.id, initial.level);
   for (const key of Object.keys(ranges)) battle[key] = raw[key];
+  if (Number.isInteger(raw.armor) && raw.armor >= 0 && raw.armor <= 20) battle.armor = raw.armor;
+  if (Number.isInteger(raw.breakBonus) && raw.breakBonus >= 0 && raw.breakBonus <= 45) battle.breakBonus = raw.breakBonus;
   battle.log = Array.isArray(raw.log) ? raw.log.filter(line => typeof line === "string").slice(0, 4) : [];
   return battle;
 }

@@ -42,6 +42,14 @@ function load() {
       const record = raw.records?.[id];
       if (Number.isInteger(record) && record >= 1 && record <= 3) saved.records[id] = record;
     }
+    for (const [id, item] of Object.entries(gearCatalog)) {
+      const rank = raw.gear?.[id];
+      if (saved.records[item.site] && Number.isInteger(rank) && rank >= 1 && rank <= MAX_GEAR_RANK) saved.gear[id] = rank;
+    }
+    for (const slot of Object.keys(gearSlots)) {
+      const id = raw.equipped?.[slot];
+      if (gearCatalog[id]?.slot === slot && saved.gear[id]) saved.equipped[slot] = id;
+    }
     if (raw.bounty?.day === dayKey()) {
       saved.bounty.day = raw.bounty.day;
       saved.bounty.claimed = Number.isInteger(raw.bounty.claimed) ? raw.bounty.claimed & 7 : 0;
@@ -198,7 +206,9 @@ function setHudValue(id, text) {
 }
 
 function power() {
-  return 7443862 + 18500 * (state.level - initial.level) + 140 * state.wins;
+  const { hp, attack, armor, breakBonus, focus } = heroStats(state.level, state.gear, state.equipped);
+  return 7443862 + 3600 * (hp - 104) + 3850 * (attack - 20) + 1700 * armor
+    + 950 * breakBonus + 1050 * (focus - 1) + 140 * state.wins;
 }
 
 function regenerate(now = Date.now()) {
@@ -236,7 +246,7 @@ function renderHud() {
   const earned = Object.keys(bounty.wins).length;
   const available = bounties.some(({ count }, index) => earned >= count && !(bounty.claimed & (1 << index)));
   setHudValue("quest", available ? "每日悬赏 · 有奖励待领取" : state.claimed.quest
-    ? "今日远征 · " + earned + "/3 据点"
+    ? "今日远征 · 已胜 " + earned + " 处据点"
     : "首次讨伐 · " + Number(state.clearedCamp) + "/1");
   hudControls.get("quest").button.classList.toggle("reward-ready", available || (state.clearedCamp && !state.claimed.quest));
   hudControls.get("mail").button.classList.toggle("unread", !state.mailRead);
@@ -359,8 +369,12 @@ function update(message) {
   save();
   renderHud();
   if (panel.open) {
+    const offset = panel.scrollTop;
+    const gearId = document.activeElement?.closest("[data-gear-id]")?.dataset.gearId;
     renderPanel();
-    document.querySelector("#close-panel").focus();
+    panel.scrollTop = offset;
+    const gearAction = gearId && panelContent.querySelector('[data-gear-id="' + gearId + '"] button:not(:disabled)');
+    (gearAction || document.querySelector("#close-panel")).focus({ preventScroll: true });
   }
   renderTimers();
   if (message) announce(message);
@@ -378,6 +392,16 @@ function heading(kicker, title, summary) {
   }
 }
 
+function makeAction(label, callback, disabled = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "action";
+  button.textContent = label;
+  button.disabled = disabled;
+  if (callback) button.addEventListener("click", callback);
+  return button;
+}
+
 function card(title, details, label, callback, disabled = false) {
   const element = document.createElement("section");
   element.className = "card";
@@ -386,20 +410,13 @@ function card(title, details, label, callback, disabled = false) {
   const description = document.createElement("p");
   description.textContent = details;
   element.append(name, description);
-  if (label) {
-    const action = document.createElement("button");
-    action.type = "button";
-    action.className = "action";
-    action.textContent = label;
-    action.disabled = disabled;
-    if (callback) action.addEventListener("click", callback);
-    element.append(action);
-  }
+  if (label) element.append(makeAction(label, callback, disabled));
   panelContent.append(element);
+  return element;
 }
 
 function rewardText(reward) {
-  return Object.entries(reward).map(([id, amount]) => (resources[id]?.name ?? "领主补给") + " +" + exact.format(amount)).join(" · ");
+  return Object.entries(reward).map(([id, amount]) => (resources[id]?.name ?? lootNames[id]) + " +" + exact.format(amount)).join(" · ");
 }
 
 function give(reward) {
@@ -426,11 +443,12 @@ function startBattle(id) {
     open("encounter");
     return;
   }
+  if (sites[id].requires && !state.records[sites[id].requires]) return;
   regenerate();
   if (state.energy < sites[id].cost) return;
   if (state.energy === 35) state.energyAt = Date.now();
   state.energy -= sites[id].cost;
-  state.battle = makeBattle(id, state.level);
+  state.battle = makeBattle(id, state.level, state.gear, state.equipped);
   update();
   open("encounter");
 }
@@ -511,8 +529,9 @@ function renderEncounter() {
     });
     panelContent.lastElementChild.classList.add("battle-result");
     if (won) panelContent.lastElementChild.classList.add("victory");
-    if (won && battle.first) card("据点首胜", rewardText(enemy.first));
+    if (won && battle.first) card("据点首胜", rewardText(enemy.first) + " · 解锁 " + gearDrops[id] + "图纸");
     if (won && battle.mastery) card("三星精通", rewardText(enemy.mastery));
+    if (won) card("远征整备", "用战功训练英雄，用锻芯制作及强化装备。", "前往英雄", () => open("heroes"));
     return;
   }
 
@@ -564,13 +583,19 @@ function renderSite(id) {
   }
   const enemy = encounters[id];
   const ongoing = state.battle && !state.battle.result;
+  if (target.requires && !state.records[target.requires]) {
+    const prerequisite = sites[target.requires];
+    card("关卡尚未开放", "首次击败「" + prerequisite.name + "」后开放。", "查看前置关卡", () => open(target.requires));
+    card("首胜图纸", gearDrops[id]);
+    return;
+  }
   card(enemy.name + " · 推荐等级 " + target.difficulty,
     "消耗 " + target.cost + " 体力 · 当前 " + state.energy + "/35 · 战利品 " + rewardText(target.reward),
     ongoing ? "继续未完战斗" : state.energy < target.cost ? "体力不足" : "派遣英雄",
     () => startBattle(id), !ongoing && state.energy < target.cost);
   const best = state.records[id] || 0;
   card("据点战绩", best ? "最高 " + best + " 星 · 三星要求六回合内胜利并保留七成生命。"
-    : "首胜 " + rewardText(enemy.first) + " · 三星精通 " + rewardText(enemy.mastery));
+    : "首胜 " + rewardText(enemy.first) + " · 解锁 " + gearDrops[id] + "图纸");
 }
 
 function restoreEnergy() {
@@ -581,12 +606,80 @@ function restoreEnergy() {
   update("已补充体力 · " + state.energy + "/35");
 }
 
+function canPay(cost) {
+  return cost && Object.entries(cost).every(([key, amount]) => state[key] >= amount);
+}
+
+function costText(cost) {
+  return Object.entries(cost).map(([id, amount]) =>
+    (resources[id]?.name ?? lootNames[id]) + " " + exact.format(amount)).join(" · ");
+}
+
+function pay(cost) {
+  for (const [key, amount] of Object.entries(cost)) state[key] -= amount;
+}
+
 function upgrade() {
-  if (state.food < 500000 || state.ore < 20) return;
-  state.food -= 500000;
-  state.ore -= 20;
+  const cost = trainingCost(state.level);
+  if (!canPay(cost)) return;
+  pay(cost);
   state.level += 1;
   update("英雄已提升至 " + state.level + " 级");
+}
+
+function forge(id) {
+  const item = gearCatalog[id];
+  const rank = state.gear[id] || 0;
+  const cost = forgeCost(id, rank);
+  if (!state.records[item.site] || !canPay(cost)) return;
+  pay(cost);
+  state.gear[id] = rank + 1;
+  if (!state.equipped[item.slot]) state.equipped[item.slot] = id;
+  update(item.name + "已锻造至 " + state.gear[id] + " 阶");
+}
+
+function equip(id) {
+  const { name, slot } = gearCatalog[id];
+  if (!state.gear[id]) return;
+  state.equipped[slot] = id;
+  update("已装备 " + name);
+}
+
+function gearBonus(item, rank) {
+  const bonuses = Object.entries(item.stats).map(([key, amount]) => statNames[key] + " +" + amount * rank);
+  if (item.opening) bonuses.push("开局斗志 " + item.opening);
+  return bonuses.join(" · ");
+}
+
+function renderForge() {
+  heading("英雄养成", "装备锻造", "锻芯 " + exact.format(state.cores) + " · 矿石 " + exact.format(state.ore)
+    + " · 石料 " + exact.format(state.stone));
+  for (const [slot, label] of Object.entries(gearSlots)) {
+    const group = document.createElement("h2");
+    group.className = "forge-slot";
+    group.textContent = label;
+    panelContent.append(group);
+    for (const [id, item] of Object.entries(gearCatalog)) {
+      if (item.slot !== slot) continue;
+      const rank = state.gear[id] || 0;
+      const unlocked = Boolean(state.records[item.site]);
+      const equipped = state.equipped[slot] === id;
+      const cost = forgeCost(id, rank);
+      const label = !unlocked ? "查看图纸来源" : !rank ? "打造" : cost ? "强化" : "已满阶";
+      const effect = gearBonus(item, Math.max(1, rank));
+      const details = !unlocked ? effect + " · 首次击败" + sites[item.site].name + "解锁图纸。"
+        : !cost ? effect : effect + " · " + (rank ? "下阶 " + gearBonus(item, rank + 1) + " · " : "") + costText(cost);
+      const info = card(item.name + (rank ? " · " + rank + " 阶" : "") + (equipped ? " · 已装备" : ""), details);
+      info.classList.add("forge-item");
+      info.dataset.gearId = id;
+      const row = document.createElement("div");
+      row.className = "forge-actions";
+      row.append(makeAction(label, () => unlocked ? forge(id) : open(item.site), unlocked && !canPay(cost)));
+      if (rank && !equipped) row.append(makeAction("装备", () => equip(id)));
+      info.prepend(forgeIcon(id, item.art, item.icon, 58));
+      info.append(row);
+    }
+  }
 }
 
 function openPack() {
@@ -613,6 +706,7 @@ function renderPanel() {
 
 const screens = {
   encounter: renderEncounter,
+  forge: renderForge,
   withdraw() {
     heading("野外远征", "撤退确认");
     card("结束这场战斗", "已消耗的体力会计入本次出征。",
@@ -676,17 +770,24 @@ const screens = {
     if (state.battle && !state.battle.result) {
       card("未完战斗", sites[state.battle.id].name + " · 第 " + state.battle.turn + " 回合", "继续战斗", () => open("encounter"));
     }
+    let stage = 0;
     for (const id of Object.keys(encounters)) {
       const target = sites[id];
-      card(target.name, "推荐等级 " + target.difficulty + " · " + target.cost + " 体力" +
-        (state.records[id] ? " · 最高 " + state.records[id] + " 星" : ""), "查看", () => open(id));
+      const locked = target.requires && !state.records[target.requires];
+      if (target.requires) stage += 1;
+      const name = target.requires ? "进阶 " + stage + " · " + target.name : target.name;
+      const details = locked ? "击败" + sites[target.requires].name + "开放 · 首胜图纸 " + gearDrops[id]
+        : "推荐等级 " + target.difficulty + " · " + target.cost + " 体力" +
+          (state.records[id] ? " · 最高 " + state.records[id] + " 星" : " · 首胜图纸 " + gearDrops[id]);
+      const entry = card(name, details, locked ? "查看开放条件" : "查看", () => open(id));
+      entry.dataset.stage = id;
     }
   },
   guide() {
     heading("征战手册", "野外行动");
     card("探索", "拖动野外地图移动视野，选择标注的据点。点击「野外」可以回到初始视野。");
     card("交战", "先看敌方的招式预告。遇到重击，可以架盾抵挡，也可以消耗 2 点斗志破阵打断。");
-    card("成长", "出战消耗体力。胜利自动结算战利品，首次胜利和首次三星额外奖励。到任务面板领取每日悬赏。");
+    card("成长", "胜利获得战功和锻芯。到英雄界面训练或锻造，准备好后从交战面板进入进阶关卡。");
   },
   help() {
     heading("同盟", "援助");
@@ -701,7 +802,7 @@ const screens = {
   },
   quest() {
     heading("远征", "任务");
-    card("每日悬赏", "今日已击败 " + Object.keys(dailyBounty().wins).length + " / 3 个不同据点。",
+    card("每日悬赏", "今日已击败 " + Object.keys(dailyBounty().wins).length + " 个不同据点，三处即可领齐。",
       "查看悬赏", () => open("bounty"));
     if (!state.clearedCamp) card("讨伐进度 0/1", "蛮兵营有适合首次讨伐的目标。", "前往蛮兵营", () => open("camp"));
     else claimCard("quest", "讨伐进度 1/1", { gems: 250, food: 500000 });
@@ -710,7 +811,7 @@ const screens = {
     const today = dailyBounty();
     const wins = Object.keys(today.wins);
     heading("每日任务", "远征悬赏", "每天记录不同据点的胜利，本地时间零点刷新。");
-    card("今日战绩 " + wins.length + "/3", wins.length ? wins.map(id => sites[id].name).join("、") : "从蛮兵营开始挑战。",
+    card("今日战绩 " + wins.length + " 处", wins.length ? wins.map(id => sites[id].name).join("、") : "从蛮兵营开始挑战。",
       "查看交战", () => open("battle"));
     bounties.forEach(({ count, reward }, index) => {
       const bit = 1 << index;
@@ -731,13 +832,26 @@ const screens = {
     card("Ranran", "我慢慢玩哈哈哈");
   },
   heroes() {
-    const stats = makeBattle("camp", state.level);
-    heading("英雄", "等级 " + state.level, "出战生命 " + stats.maxHp + " · 突击伤害 " + stats.attack);
-    card("训练英雄", "消耗粮食 500,000 和矿石 20。", "提升等级", upgrade,
-      state.food < 500000 || state.ore < 20);
+    const stats = heroStats(state.level, state.gear, state.equipped);
+    const cost = trainingCost(state.level);
+    heading("出战英雄", "英雄养成", "战功 " + exact.format(state.merit) + " · 锻芯 " + exact.format(state.cores));
+    const profile = card("等级 " + state.level, "生命 " + stats.hp + " · 突击 " + stats.attack + " · 护甲 " + stats.armor
+      + " · 破阵 " + (stats.attack + 16 + stats.breakBonus) + " · 开局斗志 " + stats.focus);
+    profile.classList.add("hero-profile");
+    profile.prepend(makeIcon("profile", 66, "#ffe09a", "profile"));
+    card("训练英雄", cost ? costText(cost) + " · 生命 +3 · 突击和破阵伤害 +2" : "英雄已达到训练上限。",
+      cost ? "提升等级" : "已满级", upgrade, !canPay(cost));
+    const loadout = Object.entries(gearSlots).map(([slot, label]) => {
+      const id = state.equipped[slot];
+      return label + "  " + (id ? gearCatalog[id].name + " " + state.gear[id] + " 阶" : "空位");
+    });
+    card("出战装备", loadout.join(" · "), "装备锻造", () => open("forge"));
+    card("远征关卡", "通关据点解锁装备图纸，宝藏试炼之后开启进阶远征。", "查看关卡", () => open("battle"));
   },
   bag() {
     heading("物资", "背包");
+    card("远征材料", "战功 " + exact.format(state.merit) + " · 锻芯 " + exact.format(state.cores),
+      "前往英雄", () => open("heroes"));
     card("领主补给 × " + state.packs, "每份包含粮食、木材和矿石。", "打开补给", openPack, !state.packs);
   },
   mail() {

@@ -350,7 +350,7 @@ button { font: inherit; }
   max-height: 760px;
   margin: 0;
   padding: 0 0 16px;
-  overflow: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   color: #35271e;
   background: linear-gradient(120deg, #fff2d2, #e7c992);
@@ -451,6 +451,22 @@ button { font: inherit; }
   text-decoration: underline;
   padding: 8px 1px;
 }
+.hero-profile, .forge-item {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+}
+.hero-profile .icon, .forge-item .icon { grid-row: span 2; align-self: center; }
+.hero-profile {
+  background: linear-gradient(135deg, #2d5375, #213853);
+  color: #fff1cb;
+  border-color: #b68a4f;
+}
+.hero-profile p { color: #ffdfa0; }
+.forge-slot { margin: 16px 0 5px; font-size: 18px; color: #70461e; }
+.forge-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; }
+.forge-actions .action { margin: 9px 0 1px; }
 @media (prefers-reduced-motion: reduce) {
   .battle-actions button { transition: none; }
   .battle-actions button:active { transform: none; }
